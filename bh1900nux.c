@@ -38,7 +38,6 @@
 #include <esp_log.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
-#include <esp_idf_lib_helpers.h>
 #include "bh1900nux.h"
 
 static const char *TAG = "bh1900nux";
@@ -68,6 +67,16 @@ static const float t_lsb = 0.0625;
 #define CHECK(x) do { esp_err_t __; if ((__ = x) != ESP_OK) return __; } while (0)
 #define CHECK_ARG(VAL) do { if (!(VAL)) return ESP_ERR_INVALID_ARG; } while (0)
 #define BV(x) (1 << (x))
+
+/*
+ * vTaskDelay(n) wakes on the n-th tick after the call, so the task may sleep
+ * as little as (n - 1) periods. Adding two ticks after pdMS_TO_TICKS(), which
+ * truncates, keeps the delay at or above the datasheet time at any tick rate.
+ */
+inline static void delay_ms(uint32_t ms)
+{
+    vTaskDelay(pdMS_TO_TICKS(ms) + 2);
+}
 
 inline static uint16_t shuffle(uint16_t v)
 {
@@ -120,9 +129,14 @@ static esp_err_t update_reg(bh1900nux_t *dev, uint8_t reg, uint16_t val, uint16_
 {
     CHECK_ARG(dev);
 
-    uint16_t tmp;
-    CHECK(read_reg(dev, reg, &tmp));
-    CHECK(write_reg(dev, reg, (tmp & ~mask) | (val & ~mask)));
+    uint16_t tmp, out;
+
+    I2C_DEV_TAKE_MUTEX(&dev->i2c_dev);
+    I2C_DEV_CHECK(&dev->i2c_dev, i2c_dev_read_reg(&dev->i2c_dev, reg, &tmp, 2));
+    tmp = shuffle(tmp);
+    out = shuffle((tmp & ~mask) | (val & mask));
+    I2C_DEV_CHECK(&dev->i2c_dev, i2c_dev_write_reg(&dev->i2c_dev, reg, &out, 2));
+    I2C_DEV_GIVE_MUTEX(&dev->i2c_dev);
 
     return ESP_OK;
 }
@@ -142,9 +156,7 @@ esp_err_t bh1900nux_init_desc(bh1900nux_t *dev, uint8_t addr, i2c_port_t port, g
     dev->i2c_dev.addr = addr;
     dev->i2c_dev.cfg.sda_io_num = sda_gpio;
     dev->i2c_dev.cfg.scl_io_num = scl_gpio;
-#if HELPER_TARGET_IS_ESP32
     dev->i2c_dev.cfg.master.clk_speed = I2C_FREQ_HZ;
-#endif
 
     return i2c_dev_create_mutex(&dev->i2c_dev);
 }
@@ -161,7 +173,7 @@ esp_err_t bh1900nux_reset(bh1900nux_t *dev)
     CHECK_ARG(dev);
 
     CHECK(write_reg(dev, REG_RST, 1));
-    vTaskDelay(pdMS_TO_TICKS(RESET_TIME_MS));
+    delay_ms(RESET_TIME_MS);
     return bh1900nux_set_mode(dev, dev->mode);
 }
 
@@ -205,8 +217,9 @@ esp_err_t bh1900nux_set_config(bh1900nux_t *dev, bh1900nux_wait_time_t wt, bh190
     CHECK_ARG(dev && fq <= BH1900NUX_FAULTS_6 && wt <= BH1900NUX_WT_3);
 
     uint16_t val = (wt << BIT_WT0) | (fq << BIT_FAULT_DQ0) | (ap != BH1900NUX_ALERT_LOW ? BV(BIT_ALERT_POL) : 0);
+    uint16_t mask = BV(BIT_WT0) | BV(BIT_WT0 + 1) | BV(BIT_FAULT_DQ0) | BV(BIT_FAULT_DQ0 + 1) | BV(BIT_ALERT_POL);
 
-    CHECK(write_reg(dev, REG_CONF, val));
+    CHECK(update_reg(dev, REG_CONF, val, mask));
     CHECK(bh1900nux_set_mode(dev, dev->mode));
 
     return ESP_OK;
@@ -224,7 +237,7 @@ esp_err_t bh1900nux_one_shot(bh1900nux_t *dev, float *temp)
 
     CHECK(update_reg(dev, REG_CONF, BV(BIT_ONE_SHOT) | BV(BIT_SHUTDOWN), BV(BIT_ONE_SHOT) | BV(BIT_SHUTDOWN)));
 
-    vTaskDelay(pdMS_TO_TICKS(CONV_TIME_MS));
+    delay_ms(CONV_TIME_MS);
 
     return read_temp(dev, REG_TEMP, temp);
 }

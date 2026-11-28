@@ -13,7 +13,7 @@
 // Main task
 void test(void *pvParameters)
 {
-    bh1900nux_t dev;
+    bh1900nux_t dev = { 0 };
     memset(&dev, 0, sizeof(bh1900nux_t));
 
     ESP_ERROR_CHECK(bh1900nux_init_desc(&dev, CONFIG_EXAMPLE_I2C_ADDR, I2C_PORT, CONFIG_EXAMPLE_I2C_MASTER_SDA, CONFIG_EXAMPLE_I2C_MASTER_SCL));
