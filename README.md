@@ -46,12 +46,12 @@ The driver configures 400 kHz. `bh1900nux_init_desc()` rejects an address
 outside `0x48` … `0x4F` with `ESP_ERR_INVALID_ARG`; the address pins are the only
 way to put several sensors on one bus.
 
-## Usage
+## Example
 
 ```c
 #include <bh1900nux.h>
 
-bh1900nux_t dev;
+bh1900nux_t dev = { 0 };
 ESP_ERROR_CHECK(bh1900nux_init_desc(&dev, BH1900NUX_I2C_ADDR_BASE, 0,
                                     CONFIG_EXAMPLE_I2C_MASTER_SDA,
                                     CONFIG_EXAMPLE_I2C_MASTER_SCL));

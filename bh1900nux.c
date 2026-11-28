@@ -68,6 +68,16 @@ static const float t_lsb = 0.0625;
 #define CHECK_ARG(VAL) do { if (!(VAL)) return ESP_ERR_INVALID_ARG; } while (0)
 #define BV(x) (1 << (x))
 
+/*
+ * vTaskDelay(n) wakes on the n-th tick after the call, so the task may sleep
+ * as little as (n - 1) periods. Adding two ticks after pdMS_TO_TICKS(), which
+ * truncates, keeps the delay at or above the datasheet time at any tick rate.
+ */
+inline static void delay_ms(uint32_t ms)
+{
+    vTaskDelay(pdMS_TO_TICKS(ms) + 2);
+}
+
 inline static uint16_t shuffle(uint16_t v)
 {
     return (v << 8) | (v >> 8);
@@ -119,9 +129,14 @@ static esp_err_t update_reg(bh1900nux_t *dev, uint8_t reg, uint16_t val, uint16_
 {
     CHECK_ARG(dev);
 
-    uint16_t tmp;
-    CHECK(read_reg(dev, reg, &tmp));
-    CHECK(write_reg(dev, reg, (tmp & ~mask) | (val & mask)));
+    uint16_t tmp, out;
+
+    I2C_DEV_TAKE_MUTEX(&dev->i2c_dev);
+    I2C_DEV_CHECK(&dev->i2c_dev, i2c_dev_read_reg(&dev->i2c_dev, reg, &tmp, 2));
+    tmp = shuffle(tmp);
+    out = shuffle((tmp & ~mask) | (val & mask));
+    I2C_DEV_CHECK(&dev->i2c_dev, i2c_dev_write_reg(&dev->i2c_dev, reg, &out, 2));
+    I2C_DEV_GIVE_MUTEX(&dev->i2c_dev);
 
     return ESP_OK;
 }
@@ -158,7 +173,7 @@ esp_err_t bh1900nux_reset(bh1900nux_t *dev)
     CHECK_ARG(dev);
 
     CHECK(write_reg(dev, REG_RST, 1));
-    vTaskDelay(pdMS_TO_TICKS(RESET_TIME_MS));
+    delay_ms(RESET_TIME_MS);
     return bh1900nux_set_mode(dev, dev->mode);
 }
 
@@ -222,7 +237,7 @@ esp_err_t bh1900nux_one_shot(bh1900nux_t *dev, float *temp)
 
     CHECK(update_reg(dev, REG_CONF, BV(BIT_ONE_SHOT) | BV(BIT_SHUTDOWN), BV(BIT_ONE_SHOT) | BV(BIT_SHUTDOWN)));
 
-    vTaskDelay(pdMS_TO_TICKS(CONV_TIME_MS));
+    delay_ms(CONV_TIME_MS);
 
     return read_temp(dev, REG_TEMP, temp);
 }
