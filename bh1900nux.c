@@ -121,7 +121,7 @@ static esp_err_t update_reg(bh1900nux_t *dev, uint8_t reg, uint16_t val, uint16_
 
     uint16_t tmp;
     CHECK(read_reg(dev, reg, &tmp));
-    CHECK(write_reg(dev, reg, (tmp & ~mask) | (val & ~mask)));
+    CHECK(write_reg(dev, reg, (tmp & ~mask) | (val & mask)));
 
     return ESP_OK;
 }
@@ -202,8 +202,9 @@ esp_err_t bh1900nux_set_config(bh1900nux_t *dev, bh1900nux_wait_time_t wt, bh190
     CHECK_ARG(dev && fq <= BH1900NUX_FAULTS_6 && wt <= BH1900NUX_WT_3);
 
     uint16_t val = (wt << BIT_WT0) | (fq << BIT_FAULT_DQ0) | (ap != BH1900NUX_ALERT_LOW ? BV(BIT_ALERT_POL) : 0);
+    uint16_t mask = BV(BIT_WT0) | BV(BIT_WT0 + 1) | BV(BIT_FAULT_DQ0) | BV(BIT_FAULT_DQ0 + 1) | BV(BIT_ALERT_POL);
 
-    CHECK(write_reg(dev, REG_CONF, val));
+    CHECK(update_reg(dev, REG_CONF, val, mask));
     CHECK(bh1900nux_set_mode(dev, dev->mode));
 
     return ESP_OK;

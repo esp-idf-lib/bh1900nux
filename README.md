@@ -91,18 +91,25 @@ not among them.
 `bh1900nux_reset()` writes the reset register, waits 250 ms and reapplies the
 mode that the descriptor remembers.
 
+### The ALERT output
+
+The chip drives ALERT when the measured temperature leaves the window set by
+`bh1900nux_set_t_low()` and `bh1900nux_set_t_high()`: it needs
+`BH1900NUX_FAULTS_1/2/4/6` consecutive out-of-window conversions to assert, and
+the polarity is chosen by `BH1900NUX_ALERT_LOW` or `BH1900NUX_ALERT_HIGH`. The
+pin is open-drain, so it needs a pull-up.
+
+ALERT is an ordinary GPIO-level signal, and connecting it to a pin, an interrupt
+or a logic analyser is the application's business, not the driver's: any GPIO
+driver does it, and the sensor does not care who listens. The driver therefore
+leaves the pin alone; it only configures the comparison on the chip.
+
 ## Limitations
 
-- The ALERT pin is not handled by the driver: there is no GPIO configuration
-  and no interrupt, the thresholds only set the pin state on the chip. Read the
-  temperature periodically and compare it yourself if you need an action.
-- The comparison mode and the hysteresis bit of the configuration register are
-  not exposed; `bh1900nux_set_config()` writes the wait time, the fault queue
-  and the polarity, and preserves the rest of the register by a
-  read-modify-write.
-- `bh1900nux_set_config()` writes the whole configuration register and then
-  restores the mode, so a configuration write is not atomic with respect to the
-  conversion in progress.
+- The TM bit, which selects comparator or interrupt mode, and the ALERT latch bit
+  are not exposed by `bh1900nux_set_config()`. It rewrites only the wait time,
+  the fault queue and the polarity, so those bits keep whatever the chip has,
+  which is the power-on default unless something else changed them.
 - The resolution is fixed at 12 bits (0.0625 °C) and the conversion takes up to
   35 ms, which is what `bh1900nux_one_shot()` waits for. There is no way to ask
   the chip for a faster, coarser result.
